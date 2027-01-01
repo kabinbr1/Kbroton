@@ -704,6 +704,11 @@ class LauncherWindow(QMainWindow):
         self.log_buffers = {}
         self.selected_log_game = None
         self.setWindowTitle("kbroton")
+        status_bar = self.statusBar()
+        status_bar.messageChanged.connect(
+            lambda message: status_bar.setVisible(bool(message))
+        )
+        status_bar.hide()
         self.resize(1040, 720)
         self.setMinimumSize(760, 560)
 
@@ -867,19 +872,16 @@ class LauncherWindow(QMainWindow):
         while self.game_list.count():
             self.game_list.takeAt(0)
 
-        columns = max(
-            1,
-            min(3, (self.game_list_container.width() + 14) // 374),
-        )
-        for column in range(3):
-            self.game_list.setColumnStretch(column, int(column < columns))
+        self.game_list.setColumnStretch(0, 1)
+        for column in range(1, 3):
+            self.game_list.setColumnStretch(column, 0)
 
         if self.empty_game_panel:
-            self.game_list.addWidget(self.empty_game_panel, 0, 0, 1, columns)
+            self.game_list.addWidget(self.empty_game_panel, 0, 0)
             return
 
         for index, card in enumerate(self.game_cards.values()):
-            self.game_list.addWidget(card, index // columns, index % columns)
+            self.game_list.addWidget(card, index, 0)
 
     def start_proton_update(self):
         if hasattr(self, "proton_updater") and self.proton_updater.isRunning():
@@ -1252,6 +1254,7 @@ class LauncherWindow(QMainWindow):
         self.game_list.setContentsMargins(0, 0, 0, 0)
         self.game_list.setHorizontalSpacing(14)
         self.game_list.setVerticalSpacing(14)
+        self.game_list.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.game_cards = {}
         self.empty_game_panel = None
         list_body = QWidget()
@@ -1858,9 +1861,13 @@ class LauncherWindow(QMainWindow):
             card = QFrame()
             card.setObjectName("gameCard")
             card.setFrameShape(QFrame.Shape.StyledPanel)
-            card_layout = QVBoxLayout(card)
-            card_layout.setContentsMargins(16, 16, 16, 16)
-            card_layout.setSpacing(14)
+            card.setSizePolicy(
+                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum
+            )
+            card.setProperty("statusState", "idle")
+            card_layout = QHBoxLayout(card)
+            card_layout.setContentsMargins(18, 16, 18, 16)
+            card_layout.setSpacing(16)
 
             details_row = QHBoxLayout()
             details_row.setSpacing(14)
@@ -1882,18 +1889,19 @@ class LauncherWindow(QMainWindow):
             info = QVBoxLayout()
             info.setSpacing(6)
             title = QLabel(game.get("name", tr("Untitled game")))
-            title.setObjectName("gameTitle")
+            title.setObjectName("gameCardTitle")
             title.setMinimumWidth(0)
             title.setWordWrap(True)
             title_font = title.font()
-            title_font.setWeight(QFont.Weight.DemiBold)
+            title_font.setPointSize(title_font.pointSize() + 1)
+            title_font.setWeight(QFont.Weight.Bold)
             title.setFont(title_font)
             path = QLabel(game.get("executable", ""))
             path.setObjectName("smallMuted")
-            path.setWordWrap(False)
+            path.setWordWrap(True)
             path.setMinimumWidth(0)
             path.setSizePolicy(
-                QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
             )
             path.setToolTip(game.get("executable", ""))
             path.setTextInteractionFlags(path.textInteractionFlags() | Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -1902,27 +1910,33 @@ class LauncherWindow(QMainWindow):
             process_status = QLabel(tr("Not running"))
             process_status.setObjectName("gameProcessStatus")
             process_status.setProperty("statusState", "idle")
-            process_status.setWordWrap(True)
+            process_status.setWordWrap(False)
+            process_status.setSizePolicy(
+                QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred
+            )
             self.game_status_labels[game["id"]] = process_status
-            info.addWidget(process_status)
+            status_row = QHBoxLayout()
+            status_row.addWidget(process_status)
+            status_row.addStretch(1)
+            info.addLayout(status_row)
             version_layout = QHBoxLayout()
             version_layout.setSpacing(6)
-            version_title = QLabel(tr("PROTON"))
-            version_title.setObjectName("smallMuted")
+            version_title = QLabel(tr("Proton version in use:"))
+            version_title.setObjectName("gameMetaLabel")
             version_layout.addWidget(version_title)
             proton = QLabel(proton_label(game.get("proton_path", "")))
             proton.setObjectName("smallMuted")
-            proton.setWordWrap(False)
+            proton.setWordWrap(True)
             proton.setMinimumWidth(0)
             proton.setSizePolicy(
-                QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
             )
             proton.setToolTip(game.get("proton_path", ""))
             self.game_proton_labels[game["id"]] = proton
             version_layout.addWidget(proton, 1)
             info.addLayout(version_layout)
             details_row.addLayout(info, 1)
-            card_layout.addLayout(details_row)
+            card_layout.addLayout(details_row, 1)
 
             actions = QHBoxLayout()
             actions.setSpacing(8)
@@ -1947,6 +1961,10 @@ class LauncherWindow(QMainWindow):
             settings.clicked.connect(lambda checked=False, item=game: self.open_game_settings(item))
             actions.addWidget(settings)
             card_layout.addLayout(actions)
+            card_layout.setAlignment(
+                actions,
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom,
+            )
             self.game_cards[game["id"]] = card
             self.update_game_play_button(game["id"], False)
         self.layout_game_cards()
@@ -2222,19 +2240,60 @@ class LauncherWindow(QMainWindow):
             return
 
         dialog = QDialog(self)
+        dialog.setObjectName("gameSettingsDialog")
         dialog.setWindowTitle(tr("{game} settings", game=game.get("name", tr("Game"))))
         dialog.setModal(True)
-        dialog.setMinimumWidth(400)
+        dialog.setMinimumWidth(440)
 
         layout = QVBoxLayout(dialog)
-        layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(12)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(8)
+
+        header = QFrame()
+        header.setObjectName("gameSettingsHeader")
+        header.setFrameShape(QFrame.Shape.StyledPanel)
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(10, 8, 12, 8)
+        header_layout.setSpacing(14)
+        icon_frame = QFrame()
+        icon_frame.setObjectName("gameSettingsIconFrame")
+        icon_frame.setFixedSize(64, 64)
+        icon_frame_layout = QVBoxLayout(icon_frame)
+        icon_frame_layout.setContentsMargins(3, 3, 3, 3)
+        icon_preview = QLabel(game.get("name", "?")[:1].upper())
+        icon_preview.setObjectName("gameSettingsIcon")
+        icon_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon_preview.setFixedSize(56, 56)
+        current_icon = QPixmap(str(self.game_icon_path(game)))
+        if not self.has_cached_game_icon(game):
+            current_icon = QPixmap()
+        self.display_game_icon(game, icon_preview, current_icon, icon_size=52)
+        icon_frame_layout.addWidget(icon_preview)
+        header_layout.addWidget(icon_frame)
+        item_info = QVBoxLayout()
+        item_info.setSpacing(4)
+        item_name = QLabel(game.get("name", tr("Game")))
+        item_name.setObjectName("gameSettingsTitle")
+        item_name.setWordWrap(True)
+        item_info.addWidget(item_name)
+        item_type = QLabel(tr("Library item"))
+        item_type.setObjectName("gameSettingsSubtitle")
+        item_info.addWidget(item_type)
+        header_layout.addLayout(item_info, 1)
+        layout.addWidget(header)
+
+        proton_panel = QFrame()
+        proton_panel.setObjectName("gameSettingsPanel")
+        proton_panel_layout = QVBoxLayout(proton_panel)
+        proton_panel_layout.setContentsMargins(10, 8, 10, 10)
+        proton_panel_layout.setSpacing(6)
         version_label = QLabel(tr("Proton version"))
-        layout.addWidget(version_label)
+        version_label.setObjectName("gameSettingsSectionTitle")
+        proton_panel_layout.addWidget(version_label)
 
         proton = QComboBox()
         proton.setObjectName("gameProtonSelector")
-        proton.setMinimumHeight(40)
+        proton.setMinimumHeight(38)
         for tool in self.available_proton_tools():
             proton.addItem(proton_label(tool), str(tool))
         selected_index = proton.findData(game.get("proton_path", ""))
@@ -2247,25 +2306,26 @@ class LauncherWindow(QMainWindow):
                 item, selector.itemData(index), selector
             )
         )
-        layout.addWidget(proton)
+        proton_panel_layout.addWidget(proton)
+        layout.addWidget(proton_panel)
 
+        icon_panel = QFrame()
+        icon_panel.setObjectName("gameSettingsPanel")
+        icon_panel_layout = QVBoxLayout(icon_panel)
+        icon_panel_layout.setContentsMargins(10, 8, 10, 8)
+        icon_panel_layout.setSpacing(6)
         icon_label = QLabel(tr("Current icon"))
-        layout.addWidget(icon_label)
-        icon_preview = QLabel(game.get("name", "?")[:1].upper())
-        icon_preview.setObjectName("gameIcon")
-        icon_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        icon_preview.setFixedSize(88, 88)
-        current_icon = QPixmap(str(self.game_icon_path(game)))
-        if not self.has_cached_game_icon(game):
-            current_icon = QPixmap()
-        self.display_game_icon(game, icon_preview, current_icon)
-        layout.addWidget(icon_preview, 0, Qt.AlignmentFlag.AlignHCenter)
+        icon_label.setObjectName("gameSettingsSectionTitle")
+        icon_panel_layout.addWidget(icon_label)
 
         icon_actions = QHBoxLayout()
+        icon_actions.setSpacing(8)
         choose_icon = QPushButton(tr("Select custom icon"))
         choose_icon.setObjectName("secondaryButton")
+        choose_icon.setMinimumHeight(34)
         save_icon = QPushButton(tr("Save icon"))
         save_icon.setObjectName("secondaryButton")
+        save_icon.setMinimumHeight(34)
         save_icon.setEnabled(False)
         selected_icon_path = [""]
 
@@ -2310,17 +2370,29 @@ class LauncherWindow(QMainWindow):
         )
         icon_actions.addWidget(choose_icon)
         icon_actions.addWidget(save_icon)
-        layout.addLayout(icon_actions)
+        icon_panel_layout.addLayout(icon_actions)
+        layout.addWidget(icon_panel)
 
-        change_executable = QPushButton(tr("Change app/game executable"))
+        tools_panel = QFrame()
+        tools_panel.setObjectName("gameSettingsPanel")
+        tools_layout = QVBoxLayout(tools_panel)
+        tools_layout.setContentsMargins(10, 8, 10, 10)
+        tools_layout.setSpacing(6)
+        tools_title = QLabel(tr("Compatibility tools"))
+        tools_title.setObjectName("gameSettingsSectionTitle")
+        tools_layout.addWidget(tools_title)
+
+        change_executable = QPushButton(tr("Change executable"))
         change_executable.setObjectName("secondaryButton")
+        change_executable.setMinimumHeight(34)
         change_executable.clicked.connect(
             lambda: self.choose_game_executable(dialog, game)
         )
-        layout.addWidget(change_executable)
+        tools_layout.addWidget(change_executable)
 
         winecfg = QPushButton(tr("Wine config"))
         winecfg.setObjectName("secondaryButton")
+        winecfg.setMinimumHeight(34)
         self.game_winecfg_buttons[game["id"]] = winecfg
         session = self.game_sessions.get(game["id"], {})
         prefix_utility_running = any(
@@ -2345,10 +2417,11 @@ class LauncherWindow(QMainWindow):
             self.clear_game_winecfg_button(game_id, button)
         )
         winecfg.clicked.connect(lambda: self.open_wine_config_from_settings(dialog, game))
-        layout.addWidget(winecfg)
+        tools_layout.addWidget(winecfg)
 
         run_executable = QPushButton(tr("Run a .exe file inside the prefix"))
         run_executable.setObjectName("secondaryButton")
+        run_executable.setMinimumHeight(34)
         run_executable.setEnabled(not prefix_utility_running)
         run_executable.setToolTip(
             tr("A prefix utility is already running for this app.")
@@ -2358,11 +2431,12 @@ class LauncherWindow(QMainWindow):
         run_executable.clicked.connect(
             lambda: self.run_executable_from_settings(dialog, game)
         )
-        layout.addWidget(run_executable)
+        tools_layout.addWidget(run_executable)
 
         winetricks_path = shutil.which("winetricks")
         winetricks = QPushButton(tr("Run Winetricks"))
         winetricks.setObjectName("secondaryButton")
+        winetricks.setMinimumHeight(34)
         winetricks.setEnabled(bool(winetricks_path) and not prefix_utility_running)
         winetricks.setToolTip(
             tr("Install Winetricks system-wide to enable this button.")
@@ -2374,9 +2448,10 @@ class LauncherWindow(QMainWindow):
         winetricks.clicked.connect(
             lambda: self.run_winetricks_from_settings(dialog, game)
         )
-        layout.addWidget(winetricks)
+        tools_layout.addWidget(winetricks)
+        layout.addWidget(tools_panel)
 
-        remove = QPushButton(tr("Remove game"))
+        remove = QPushButton(tr("Remove from library"))
         remove.setObjectName("removeGameButton")
         remove.clicked.connect(lambda: self.remove_game_from_settings(dialog, game))
         layout.addWidget(remove)
@@ -3077,6 +3152,12 @@ class LauncherWindow(QMainWindow):
                     status.setProperty("statusState", "idle")
                 status.style().unpolish(status)
                 status.style().polish(status)
+                card = self.game_cards.get(game_id)
+                status_state = status.property("statusState")
+                if card and card.property("statusState") != status_state:
+                    card.setProperty("statusState", status_state)
+                    card.style().unpolish(card)
+                    card.style().polish(card)
                 self.update_game_play_button(
                     game_id,
                     bool(game_pids) or game_id in self.game_processes,
@@ -3338,9 +3419,10 @@ class LauncherWindow(QMainWindow):
     def remove_game(self, game, parent=None):
         answer = QMessageBox.question(
             parent or self,
-            tr("Remove game"),
+            tr("Remove from library"),
             tr(
-                "Remove {game} and delete its Proton prefix and compatibility data?",
+                "Remove {game} from the library and delete its Proton prefix "
+                "and compatibility data?",
                 game=game.get("name", tr("this game")),
             ),
         )
@@ -3517,6 +3599,45 @@ QLabel#settingsSectionHeading {
     font-size: 16px;
     font-weight: 600;
 }
+QFrame#gameSettingsHeader {
+    border: 1px solid palette(highlight);
+    border-radius: 14px;
+    background-color: palette(alternate-base);
+}
+QFrame#gameSettingsPanel {
+    border: 1px solid palette(mid);
+    border-radius: 12px;
+    background-color: palette(window);
+}
+QFrame#gameSettingsIconFrame {
+    border: 1px solid palette(mid);
+    border-radius: 12px;
+    background-color: palette(base);
+}
+QLabel#gameSettingsTitle {
+    color: palette(text);
+    font-size: 18px;
+    font-weight: 700;
+}
+QLabel#gameSettingsSubtitle {
+    color: palette(mid);
+    font-size: 12px;
+}
+QLabel#gameSettingsSectionTitle {
+    color: palette(text);
+    font-size: 13px;
+    font-weight: 600;
+}
+QLabel#gameSettingsIcon {
+    color: palette(mid);
+    font-size: 28px;
+    font-weight: 600;
+}
+QLabel#gameMetaLabel {
+    color: palette(text);
+    font-size: 12px;
+    font-weight: 600;
+}
 QFrame#artworkKeyNotice {
     background-color: palette(alternate-base);
     border-color: palette(highlight);
@@ -3545,6 +3666,10 @@ QFrame#gameIconFrame {
     border-radius: 10px;
     background-color: palette(window);
 }
+QFrame#gameCard {
+    border-radius: 14px;
+    background-color: palette(base);
+}
 QFrame#protonUpdatePanel {
     border-color: palette(highlight);
     background-color: palette(alternate-base);
@@ -3570,9 +3695,24 @@ QFrame#emptyStateIcon {
 }
 QFrame#gameIconFrame {
     background-color: palette(base);
+    border-radius: 14px;
 }
 QFrame#gameCard:hover {
     border-color: palette(highlight);
+    background-color: palette(alternate-base);
+}
+QFrame#gameCard[statusState="running"] {
+    border-color: palette(highlight);
+    background-color: palette(alternate-base);
+}
+QFrame#gameCard[statusState="starting"],
+QFrame#gameCard[statusState="winecfg"] {
+    border-color: palette(highlight);
+}
+QLabel#gameCardTitle {
+    color: palette(text);
+    font-size: 16px;
+    font-weight: 700;
 }
 QLabel#gameIcon {
     color: palette(mid);
@@ -3583,15 +3723,30 @@ QLabel#gameProcessStatus[statusState="running"] {
     color: palette(highlighted-text);
     background-color: palette(highlight);
     border: 1px solid palette(highlight);
-    border-radius: 6px;
-    padding: 3px 8px;
+    border-radius: 8px;
+    padding: 4px 10px;
+    font-weight: 600;
+}
+QLabel#gameProcessStatus[statusState="starting"] {
+    color: palette(text);
+    background-color: palette(alternate-base);
+    border: 1px solid palette(highlight);
+    border-radius: 8px;
+    padding: 4px 10px;
 }
 QLabel#gameProcessStatus[statusState="winecfg"] {
     color: palette(text);
     background-color: palette(alternate-base);
     border: 1px solid palette(mid);
-    border-radius: 6px;
-    padding: 3px 8px;
+    border-radius: 8px;
+    padding: 4px 10px;
+}
+QLabel#gameProcessStatus[statusState="idle"] {
+    color: palette(text);
+    background-color: palette(window);
+    border: 1px solid palette(mid);
+    border-radius: 8px;
+    padding: 4px 10px;
 }
 QPushButton#playButton {
     color: palette(highlighted-text);
@@ -3630,9 +3785,9 @@ QPushButton#forceStopButton:disabled {
     border-color: palette(mid);
 }
 QPushButton#removeGameButton {
-    color: palette(button-text);
-    background-color: palette(button);
-    border: 1px solid palette(mid);
+    color: #ffffff;
+    background-color: #c62828;
+    border: 1px solid #c62828;
     border-radius: 7px;
     padding: 7px 16px;
     font-weight: 600;
@@ -3643,12 +3798,12 @@ QPushButton#removeGameButton:disabled {
     border-color: palette(mid);
 }
 QPushButton#removeGameButton:hover:enabled {
-    background-color: palette(alternate-base);
-    border-color: palette(highlight);
+    background-color: #b71c1c;
+    border-color: #b71c1c;
 }
 QPushButton#removeGameButton:pressed:enabled {
-    background-color: palette(midlight);
-    border-color: palette(highlight);
+    background-color: #8e0000;
+    border-color: #8e0000;
 }
 """
 
