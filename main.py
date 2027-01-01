@@ -57,7 +57,7 @@ from PySide6.QtWidgets import (
 from localization import LANGUAGE_OPTIONS, resolve_language, set_language, tr
 
 APP_NAME = "Kbroton"
-APP_VERSION = "1.1.1"
+APP_VERSION = "1.2"
 APP_CATEGORIES = (
     ("Game", "Game"),
     ("AudioVideo", "Audio/Video"),
@@ -1467,6 +1467,10 @@ class LauncherWindow(QMainWindow):
         sections.setColumnStretch(1, 1)
         layout.addLayout(sections)
         layout.addStretch(1)
+        version_label = QLabel(f"Kbroton {APP_VERSION}")
+        version_label.setObjectName("smallMuted")
+        version_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(version_label)
         self.proton_path.textChanged.connect(self.update_proton_status)
         return page
 
